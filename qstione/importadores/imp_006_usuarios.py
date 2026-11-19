@@ -345,42 +345,153 @@ class ImportadorUsuarios:
             logger.info("CONSULTA FINAL NUM_FUNC=%s ROW=%s", DEBUG_NUM_FUNC, row)
         return rows
 
+
     def transformar_dados(self, dados_lyceum):
-        """Monta um usuário por NUM_FUNC, sem exigir matrícula ou ativo."""
+        """
+        Monta usuários únicos por NUM_FUNC e resolve duplicidades.
+
+        Regras:
+        1. Agrupa inicialmente por matrícula.
+        2. Ordena as matrículas da maior para a menor.
+        3. codigoUsuario e emailUsuario devem ser únicos.
+        4. Em caso de colisão em qualquer um desses campos,
+        prevalece a maior matrícula.
+        5. Comparações de código e e-mail ignoram maiúsculas/minúsculas.
+        """
+
         registros = {}
 
         for num_func, email, nome, cpf, curso in dados_lyceum:
+            if num_func is None:
+                continue
+
             nf = str(num_func).strip()
-            if nf == DEBUG_NUM_FUNC:
-                logger.info(
-                    "TRANSFORMANDO NUM_FUNC=%s | email=%s | nome=%s | curso=%s",
-                    nf, email, nome, curso
-                )
+
+            if not nf:
+                continue
 
             if not validar_email(email):
                 if nf == DEBUG_NUM_FUNC:
-                    logger.warning("EXCLUIDO NUM_FUNC=%s: email inválido (%r)", nf, email)
-                continue
-            if not validar_nome(nome):
-                if nf == DEBUG_NUM_FUNC:
-                    logger.warning("EXCLUIDO NUM_FUNC=%s: nome inválido (%r)", nf, nome)
+                    logger.warning(
+                        "EXCLUÍDO NUM_FUNC=%s: email inválido (%r)",
+                        nf, email
+                    )
                 continue
 
-            email_final = converter_minusculas(email)[:100]
+            if not validar_nome(nome):
+                if nf == DEBUG_NUM_FUNC:
+                    logger.warning(
+                        "EXCLUÍDO NUM_FUNC=%s: nome inválido (%r)",
+                        nf, nome
+                    )
+                continue
+
+            email_final = converter_minusculas(email)[:100].strip()
             codigo_usuario = extrair_usuario_email(email)
+
+            codigo_final = (
+                codigo_usuario[:24].strip()
+                if codigo_usuario else None
+            )
 
             if nf not in registros:
                 registros[nf] = {
                     'matriculaUsuario': nf[:20],
-                    'codigoUsuario': codigo_usuario[:24] if codigo_usuario else None,
+                    'codigoUsuario': codigo_final,
                     'emailUsuario': email_final,
                     'nomeUsuario': truncar_texto(nome, 64),
                 }
-                if nf == DEBUG_NUM_FUNC:
-                    logger.info("INCLUÍDO NUM_FUNC=%s como matriculaUsuario=%s", nf, nf[:20])
 
-        logger.info("TRANSFORMAÇÃO FINAL: %d usuários únicos", len(registros))
-        return list(registros.values())
+        # Ordena numericamente quando a matrícula contém apenas números.
+        # Para matrículas alfanuméricas, utiliza ordenação lexical.
+        def chave_matricula(registro):
+            matricula = registro['matriculaUsuario']
+
+            if matricula.isdigit():
+                return (1, int(matricula))
+
+            return (0, matricula.casefold())
+
+        candidatos = sorted(
+            registros.values(),
+            key=chave_matricula,
+            reverse=True
+        )
+
+        codigos_utilizados = set()
+        emails_utilizados = set()
+        registros_validos = []
+
+        duplicados_codigo = 0
+        duplicados_email = 0
+
+        for reg in candidatos:
+
+            codigo = (
+                reg['codigoUsuario'].strip().casefold()
+                if reg['codigoUsuario'] else None
+            )
+
+            email = reg['emailUsuario'].strip().casefold()
+
+            conflito_codigo = (
+                codigo is not None
+                and codigo in codigos_utilizados
+            )
+
+            conflito_email = email in emails_utilizados
+
+            # Se qualquer identificador estiver duplicado,
+            # o registro de menor matrícula será descartado.
+            if conflito_codigo or conflito_email:
+
+                if conflito_codigo:
+                    duplicados_codigo += 1
+
+                if conflito_email:
+                    duplicados_email += 1
+
+                logger.warning(
+                    "USUÁRIO EXCLUÍDO POR DUPLICIDADE | "
+                    "matricula=%s | codigo=%s | email=%s | "
+                    "duplicidade_codigo=%s | duplicidade_email=%s",
+                    reg['matriculaUsuario'],
+                    reg['codigoUsuario'],
+                    reg['emailUsuario'],
+                    conflito_codigo,
+                    conflito_email
+                )
+
+                continue
+
+            registros_validos.append(reg)
+
+            if codigo is not None:
+                codigos_utilizados.add(codigo)
+
+            emails_utilizados.add(email)
+
+            logger.debug(
+                "USUÁRIO APROVADO | matrícula=%s | código=%s | email=%s",
+                reg['matriculaUsuario'],
+                reg['codigoUsuario'],
+                reg['emailUsuario']
+            )
+
+        logger.info("=" * 80)
+        logger.info("RESULTADO DA DEDUPLICAÇÃO IMP-006")
+        logger.info("Matrículas únicas encontradas: %d", len(registros))
+        logger.info("Duplicidades de codigoUsuario: %d", duplicados_codigo)
+        logger.info("Duplicidades de emailUsuario: %d", duplicados_email)
+        logger.info("Usuários aprovados: %d", len(registros_validos))
+        logger.info(
+            "Usuários descartados: %d",
+            len(registros) - len(registros_validos)
+        )
+        logger.info("=" * 80)
+
+        return registros_validos
+
 
     def importar_para_qstione(self, dados_transformados):
         self._criar_tabela()
