@@ -53,7 +53,7 @@ ETAPAS = (
 
 
 class CargaCompletaQstione:
-    """Executa as cargas em ordem e interrompe no primeiro erro."""
+    """Executa as cargas em ordem e atualiza as tabelas locais."""
 
     def __init__(
         self,
@@ -70,6 +70,16 @@ class CargaCompletaQstione:
             ssl_verify=QSTIONE_SSL_VERIFY,
         )
         self.tamanho_lote = tamanho_lote
+        self.token_instituicao_expirado = False
+
+    @staticmethod
+    def _erro_token_expirado(resultado) -> bool:
+        """Identifica a resposta específica de token de instituição expirado."""
+        return any(
+            "TokenIdInstituicaoExpiradoException" in str(erro.get("nomeExcecao", ""))
+            or "TokenIdInstituicaoExpiradoException" in str(erro.get("detalhesFalha", ""))
+            for erro in resultado.erros
+        )
 
     @staticmethod
     def executar_importador(etapa: Etapa) -> None:
@@ -145,7 +155,10 @@ class CargaCompletaQstione:
             # Não usar f-string para montar este identificador: além de desnecessário,
             # evita ambiguidades do parser em diferentes versões do Python.
             sql_count = "SELECT COUNT(*) FROM dbo.[" + tabela + "]"
-            return conn.execute(sql_count).fetchone()[0]
+            resultado = conn.execute(sql_count).fetchone()
+            if resultado is None:
+                raise RuntimeError(f"Não foi possível contar os registros de dbo.{tabela}.")
+            return resultado[0]
 
     @staticmethod
     def _validar_importador_importavel(etapa: Etapa) -> None:
@@ -268,6 +281,13 @@ class CargaCompletaQstione:
                         f"  registro={erro.get('numeroRegistro')} | "
                         f"{erro.get('nomeExcecao')}: {erro.get('detalhesFalha')}"
                     )
+                if self._erro_token_expirado(resultado):
+                    self.token_instituicao_expirado = True
+                    print(
+                        "⚠ Token da instituição expirado. Os envios à API serão "
+                        "ignorados; a atualização das tabelas locais continuará."
+                    )
+                    return True
                 return False
             if resultado.assincrono:
                 print(
@@ -296,6 +316,12 @@ class CargaCompletaQstione:
                         )
                 else:
                     self.executar_importador(etapa)
+                if self.token_instituicao_expirado:
+                    print(
+                        f"⚠ {etapa.transacao}: importação local executada; "
+                        "envio à API ignorado por falha de autenticação."
+                    )
+                    continue
                 if not self.enviar_etapa(etapa):
                     print(f"\n✗ Carga interrompida em {etapa.transacao}.")
                     return False
@@ -305,6 +331,11 @@ class CargaCompletaQstione:
                 return False
 
         print("\n" + "=" * 78)
+        if self.token_instituicao_expirado:
+            print(" CARGA LOCAL CONCLUÍDA; FALHA DE AUTENTICAÇÃO NA API")
+            print(" As tabelas locais foram atualizadas, mas os dados não foram enviados ao Qstione.")
+            print("=" * 78)
+            return False
         print(" CARGA COMPLETA CONCLUÍDA COM SUCESSO")
         print("=" * 78)
         return True

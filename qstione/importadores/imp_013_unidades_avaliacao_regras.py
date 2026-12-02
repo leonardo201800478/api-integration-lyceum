@@ -390,6 +390,11 @@ AVALIACOES_ENGENHARIA = (
         "-S2P2",
         "Somativa 2 Parte 2",
     ),
+    (
+        5,
+        "-2CH",
+        "Segunda Chamada",
+    ),
 )
 
 
@@ -866,13 +871,11 @@ class ImportadorUnidadesAvaliacaoRegras:
             "faculdade",
         )
 
-        dados = [
-            dict(
-                zip(
-                    colunas,
-                    row,
-                )
-            )
+        dados: list[dict[str, Any]] = [
+            {
+                str(coluna): valor
+                for coluna, valor in zip(colunas, row)
+            }
             for row in rows
         ]
 

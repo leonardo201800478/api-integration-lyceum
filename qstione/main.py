@@ -11,7 +11,7 @@ from core.database import get_db_connection
 from qstione.config.tabelas import TABELAS_CONFIG
 from qstione.exportadores.excel import ExportadorExcel
 from qstione.importadores.imp_001_cursos import ImportadorCursos
-from qstione.importadores.imp_002_disciplina import ImportadorDisciplinas
+from qstione.importadores.imp_002_disciplina import ImportadorDisciplina
 from qstione.importadores.imp_005_ofertas import ImportadorOfertas
 from qstione.importadores.imp_006_usuarios import ImportadorUsuarios
 from qstione.importadores.imp_007_usuarios_cursos import ImportadorUsuariosCursos
@@ -48,7 +48,7 @@ class GestorQstione:
 
     def importar_tabela_disciplinas(self):
         try:
-            importador = ImportadorDisciplinas()
+            importador = ImportadorDisciplina()
             dados = importador.executar_importacao()
             self.dados_exportar['imp_002_disciplina'] = dados
             return True
@@ -230,7 +230,8 @@ class GestorQstione:
             with get_db_connection(database_name='qstione') as conn:
                 cursor = conn.cursor()
                 cursor.execute(f"SELECT COUNT(*) FROM {nome_tabela}")
-                total = cursor.fetchone()[0]
+                row = cursor.fetchone()
+                total = row[0] if row is not None else 0
                 print(f"Total de registros: {total}")
                 cursor.execute(f"SELECT TOP 5 * FROM {nome_tabela} ORDER BY data_atualizacao DESC")
                 rows = cursor.fetchall()

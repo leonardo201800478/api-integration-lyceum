@@ -247,7 +247,7 @@ class ImportadorUsuariosCursos:
             logger.exception("Erro ao consultar LY_TURMA_DOCENTE.")
             return []
         logger.info("👨‍🏫 Vínculos docente/turma encontrados: %d", len(rows))
-        return rows
+        return [(row[0], row[1], row[2]) for row in rows]
 
     def obter_membros_nde(self) -> list[tuple[Any, Any]]:
         """Retorna somente NDE ativos, normalizando status, curso e e-mail."""

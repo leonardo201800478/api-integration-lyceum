@@ -1,6 +1,7 @@
 # qstione/importadores/imp_nde.py
 import os
 import sys
+from typing import Optional
 
 import pandas as pd
 
@@ -30,7 +31,7 @@ class ImportadorNDE:
             print(f"  ⚠️  Erro ao verificar tabela {nome_tabela}: {e}")
             return False
 
-    def _indice_existe(self, nome_indice: str, nome_tabela: str = None) -> bool:
+    def _indice_existe(self, nome_indice: str, nome_tabela: Optional[str] = None) -> bool:
         try:
             with get_db_connection(database_name='qstione') as conn:
                 cursor = conn.cursor()
