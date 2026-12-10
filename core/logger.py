@@ -6,11 +6,15 @@ from pathlib import Path
 
 
 def setup_logger() -> logging.Logger:
-    """Configura o logger principal sem duplicar handlers."""
+    """Configura o logger principal sem duplicar handlers.
+
+    Quando o runner já configurou o logger raiz, reutiliza seus handlers para
+    manter a captura consolidada. Na execução isolada, cria arquivo e console.
+    """
     logger = logging.getLogger("lyceum_sync")
     logger.setLevel(logging.INFO)
-    logger.propagate = False
-    if logger.handlers:
+    logger.propagate = True
+    if logger.handlers or logging.getLogger().handlers:
         return logger
 
     root = Path(__file__).resolve().parent.parent
