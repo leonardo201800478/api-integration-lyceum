@@ -143,12 +143,12 @@ def upsert_enrollment_batch(df: pd.DataFrame) -> bool:
                         matricula,
                         registro['externalClassSubjectId'],
                         registro['externalCurriculumId'],
-                        registro['externalPeriodId'] or None,
-                        registro['startDate'] or None,
-                        registro['endDate'] or None,
+                        _valor_sql(registro['externalPeriodId']),
+                        _valor_sql(registro['startDate']),
+                        _valor_sql(registro['endDate']),
                         registro['externalEnrollmentClassSubjectStatusId'],
-                        registro['externalEnrollmentTypeId'] or None,
-                        registro['ext.info.tags'] or None,
+                        _valor_sql(registro['externalEnrollmentTypeId']),
+                        _valor_sql(registro['ext.info.tags']),
                     )
                     cursor.execute(merge_sql, valores)
             finally:
