@@ -73,6 +73,13 @@ def criar_tabela_enrollment() -> bool:
         return False
 
 
+def _valor_sql(value):
+    """Converte valores vazios/NaN do pandas em None para o SQL Server."""
+    if pd.isna(value) or value == '':
+        return None
+    return value
+
+
 def upsert_enrollment_batch(df: pd.DataFrame) -> bool:
     """Executa o upsert do lote em uma única transação no banco LXP.
 
@@ -127,12 +134,12 @@ def upsert_enrollment_batch(df: pd.DataFrame) -> bool:
                         matricula,
                         registro['externalClassSubjectId'],
                         registro['externalCurriculumId'],
-                        registro['externalPeriodId'] or None,
-                        registro['startDate'] or None,
-                        registro['endDate'] or None,
+                        _valor_sql(registro['externalPeriodId']),
+                        _valor_sql(registro['startDate']),
+                        _valor_sql(registro['endDate']),
                         registro['externalEnrollmentClassSubjectStatusId'],
-                        registro['externalEnrollmentTypeId'] or None,
-                        registro['ext.info.tags'] or None,
+                        _valor_sql(registro['externalEnrollmentTypeId']),
+                        _valor_sql(registro['ext.info.tags']),
                         matricula,
                         registro['externalClassSubjectId'],
                         registro['externalCurriculumId'],
