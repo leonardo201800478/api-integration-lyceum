@@ -12,8 +12,7 @@ from core.database import get_db_connection
 from core.logger import logger
 
 
-_SCHEMA = "dbo"
-_TABLE = f"{_SCHEMA}.lxp_course"
+_TABLE = "lxp_course"
 
 _CREATE_TABLE_SQL = f"""
 IF OBJECT_ID(N'{_TABLE}', N'U') IS NULL
@@ -107,7 +106,7 @@ def _validar_curso(curso_data: dict[str, Any]) -> tuple:
 
 
 def criar_tabela_course(conn=None) -> None:
-    """Cria dbo.lxp_course caso ainda não exista.
+    """Cria lxp_course no schema padrão da conexão, caso ainda não exista.
 
     Parameters:
         conn: conexão SQL Server opcional. Se omitida, abre conexão com o
@@ -120,7 +119,7 @@ def criar_tabela_course(conn=None) -> None:
         finally:
             cursor.close()
 
-    logger.info("Tabela dbo.lxp_course verificada/criada com sucesso.")
+    logger.info("Tabela lxp_course verificada/criada com sucesso.")
 
 
 def upsert_course(conn, curso_data: dict[str, Any]) -> None:
