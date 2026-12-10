@@ -184,10 +184,12 @@ def log_emails_invalidos(
     if not docentes_com_email_invalido:
         return
 
-    logger.warning("📧 Docentes com e-mail inválido (domínio diferente de @%s):", DOMINIO_DOCENTE)
+    logger.warning(
+        "📧 %d docentes possuem e-mail fora do domínio @%s.",
+        len(docentes_com_email_invalido), DOMINIO_DOCENTE,
+    )
     for doc in docentes_com_email_invalido:
-        logger.warning("   - Matrícula: %s | CPF: %s | E-mail fornecido: %s",
-                       doc.get("num_func"), doc.get("cpf"), doc.get("email"))
+        logger.warning("   - Matrícula %s possui e-mail fora do domínio esperado.", doc.get("num_func"))
 
 
 # -----------------------------------------------------------------------------
