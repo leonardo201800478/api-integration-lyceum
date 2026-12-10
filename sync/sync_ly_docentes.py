@@ -42,7 +42,9 @@ from models.ly_docente import LyDocenteModel
 # -----------------------------------------------------------------------------
 # Logger
 # -----------------------------------------------------------------------------
-logger = logging.getLogger("sync_ly_docente")
+from core.logger import logger as _central_logger  # noqa: F401
+
+logger = logging.getLogger("lyceum_sync.sync.docentes")
 
 # -----------------------------------------------------------------------------
 # CONSTANTES
@@ -182,10 +184,12 @@ def log_emails_invalidos(
     if not docentes_com_email_invalido:
         return
 
-    logger.warning("📧 Docentes com e-mail inválido (domínio diferente de @%s):", DOMINIO_DOCENTE)
+    logger.warning(
+        "📧 %d docentes possuem e-mail fora do domínio @%s.",
+        len(docentes_com_email_invalido), DOMINIO_DOCENTE,
+    )
     for doc in docentes_com_email_invalido:
-        logger.warning("   - Matrícula: %s | CPF: %s | E-mail fornecido: %s",
-                       doc.get("num_func"), doc.get("cpf"), doc.get("email"))
+        logger.warning("   - Matrícula %s possui e-mail fora do domínio esperado.", doc.get("num_func"))
 
 
 # -----------------------------------------------------------------------------
@@ -200,11 +204,14 @@ def run() -> bool:
     )
     logger.info("=" * 70)
 
-    tempo_inicio = time.time()
+    tempo_inicio = time.perf_counter()
+    logger.info("Configuração | endpoint=/v2/tabela/docente | execução=FULL REFRESH")
 
     try:
         # 1. Tabela
-        LyDocenteModel.create_table()
+        if not LyDocenteModel.create_table():
+            logger.error("Não foi possível garantir a existência da tabela LY_DOCENTE.")
+            return False
         resumo_inicial = LyDocenteModel.get_summary()
         logger.info("📋 Resumo inicial da tabela: %s", resumo_inicial)
 
@@ -218,10 +225,8 @@ def run() -> bool:
             return False
 
         if not docentes_brutos:
-            logger.warning("⚠️  Nenhum docente retornado pela API. Nada a sincronizar.")
-            LyDocenteModel.clear_table()
-            logger.info("✅ Tabela esvaziada (sem dados na API).")
-            return True
+            logger.error("API retornou zero docentes. Sincronização cancelada; dados existentes preservados.")
+            return False
 
         logger.info("📦 Total bruto recebido da API: %s registros", len(docentes_brutos))
 
@@ -237,25 +242,23 @@ def run() -> bool:
         log_emails_invalidos(emails_invalidos)
 
         if not docentes_validos:
-            logger.warning("🚫 Nenhum docente válido para inserção. Tabela será esvaziada.")
-            LyDocenteModel.clear_table()
-            return True
+            logger.error("Nenhum docente válido após validações. Sincronização cancelada; dados existentes preservados.")
+            return False
 
         # 4. Amostra e estatísticas
         amostra = docentes_validos[0]
         logger.info("🔍 Amostra (primeiro registro válido):")
-        logger.info("   - CPF: %s", amostra.get("cpf"))
-        logger.info("   - NUM_FUNC: %s", amostra.get("num_func"))
-        logger.info("   - NOME: %s", amostra.get("nome_compl", "---"))
-        logger.info("   - E-MAIL: %s", amostra.get("email", "---"))
-        logger.info("   - ATIVO: %s", amostra.get("ativo", "---"))
+        logger.info("Amostra | matrícula=%s | situação=%s", amostra.get("num_func"), amostra.get("ativo", "---"))
 
         gerar_estatisticas(docentes_validos)
 
         # 5. Banco de dados
         logger.info("🧹 Limpando tabela LY_DOCENTE...")
-        linhas_removidas = LyDocenteModel.clear_table()
-        logger.info("   - Registros removidos: %s", linhas_removidas)
+        limpeza_sucesso = LyDocenteModel.clear_table()
+        if not limpeza_sucesso:
+            logger.error("Falha ao limpar LY_DOCENTE. Inserção cancelada.")
+            return False
+        logger.info("Tabela LY_DOCENTE limpa com sucesso.")
 
         logger.info("💾 Inserindo %s docentes no banco...", len(docentes_validos))
         inseridos = LyDocenteModel.batch_insert(docentes_validos)
@@ -266,7 +269,7 @@ def run() -> bool:
             return False
 
         # 6. Finalização
-        tempo_total = time.time() - tempo_inicio
+        tempo_total = time.perf_counter() - tempo_inicio
         taxa = inseridos / tempo_total if tempo_total > 0 else 0
         resumo_final = LyDocenteModel.get_summary()
 
@@ -275,6 +278,11 @@ def run() -> bool:
         logger.info("📈 Resumo final da tabela: %s", resumo_final)
         logger.info("⏱️  Tempo total: %.2f s", tempo_total)
         logger.info("⚡ Taxa de inserção: %.2f registros/s", taxa)
+        logger.info(
+            "Controle | recebidos=%d | válidos=%d | descartados=%d | inseridos=%d | emails_invalidos=%d",
+            len(docentes_brutos), len(docentes_validos), total_descartados,
+            inseridos, len(emails_invalidos),
+        )
         logger.info("=" * 70)
 
         return True
