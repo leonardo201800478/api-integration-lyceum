@@ -185,7 +185,9 @@ def run() -> bool:
                 '' AS "ext.info.tags"
             FROM LY_ALUNO A
             WHERE A.sit_aluno = 'Ativo'
-              AND A.unidade_ensino = '002'
+              AND A.unidade_ensino IN ('001', '002')
+              AND A.ano_ingresso = 2027
+              AND A.sem_ingresso IN (1, 21)
             ORDER BY externalEnrollmentId
         """
         with get_db_connection(database_name='lyceum') as conn:
