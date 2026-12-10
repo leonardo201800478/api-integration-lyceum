@@ -17,8 +17,8 @@ EXTERNAL_CURRICULUM_ID = '998202621'
 EXTERNAL_PERIOD_ID = 'ed45c7d0-6e6e-466b-b9d1-43fcd6cbd9d4'
 EXTERNAL_ENROLLMENT_STATUS_ID = 'eccd4f88-229c-4458-8177-cacc85cbdbb8'
 
-UNIDADE_ENSINO = '002'
-SITUACAO_ATIVA = 'Ativo'
+UNIDADES_ENSINO = {'001', '002'}
+ANO_INGRESSO_LIMITE = 2027
 
 COLUNAS_ENROLLMENT = [
     'externalEnrollmentId',
@@ -34,24 +34,35 @@ COLUNAS_ENROLLMENT = [
 
 
 def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
-    """Transforma aluno não ativo da unidade 002 no registro do CSV delete.
+    """Transforma ingressante anterior a 2027 das unidades 001 e 002 em registro delete.
 
-    A matrícula é o único dado variável; os demais identificadores são fixos.
+    Considera todos os semestres e situações acadêmicas. O ano de ingresso
+    precisa estar preenchido e ser anterior a 2027 para evitar exclusões
+    indevidas de registros sem essa informação.
     """
-    situacao = aluno.get('sit_aluno')
     unidade = aluno.get('unidade_ensino')
+    ano_ingresso = aluno.get('ano_ingresso')
     matricula = aluno.get('aluno')
 
-    if str(unidade or '').strip() != UNIDADE_ENSINO:
+    if str(unidade or '').strip() not in UNIDADES_ENSINO:
         return None
 
-    if isinstance(situacao, str) and situacao.strip() == SITUACAO_ATIVA:
+    try:
+        ano_ingresso = int(ano_ingresso)
+    except (TypeError, ValueError):
+        logger.warning(
+            "Aluno da unidade %s ignorado na desenturmação por ano_ingresso inválido.",
+            unidade,
+        )
+        return None
+
+    if ano_ingresso >= ANO_INGRESSO_LIMITE:
         return None
 
     if matricula is None or not str(matricula).strip():
         logger.warning(
-            "Registro não ativo da unidade %s ignorado por não possuir matrícula.",
-            UNIDADE_ENSINO,
+            "Registro das unidades %s com ano de ingresso anterior a 2027 ignorado por não possuir matrícula.",
+            ", ".join(sorted(UNIDADES_ENSINO)),
         )
         return None
 
@@ -105,9 +116,9 @@ def run(alunos_api: list[dict[str, Any]] | None = None) -> bool:
         )
 
         logger.info(
-            "%s matrículas não ativas da unidade %s exportadas.",
+            "%s matrículas com ingresso anterior a 2027 das unidades %s exportadas.",
             len(df_csv),
-            UNIDADE_ENSINO,
+            ", ".join(sorted(UNIDADES_ENSINO)),
         )
         logger.info("Arquivo de delete salvo em: %s", caminho)
         return True
