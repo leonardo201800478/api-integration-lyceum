@@ -40,9 +40,9 @@ def valor_fixo_4000000001(texto):
     """Retorna valor fixo '4000000001'"""
     return '4000000001'
 
-def valor_fixo_2026_2(texto):
-    """Retorna valor fixo '2026.2'"""
-    return '2026.2'
+def valor_fixo_2027_1(texto):
+    """Retorna valor fixo '2027.1'"""
+    return '2027.1'
 
 def valor_fixo_vazio(texto):
     """Retorna string vazia"""

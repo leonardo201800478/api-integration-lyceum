@@ -12,9 +12,9 @@ estão centralizadas no topo para facilitar a manutenção a cada virada de per�
 # =============================================================================
 
 # ANO e PERÍODO (semestre) vigentes para as cargas
-ANO_VIGENTE = 2026
-PERIODOS_VIGENTES = ['2']          # semestres letivos
-SEMESTRE_OFERTA_FIXO = '2026.2'               # formato AAAAS
+ANO_VIGENTE = 2027
+PERIODOS_VIGENTES = ['1']          # semestres letivos
+SEMESTRE_OFERTA_FIXO = '2027.1'               # formato AAAAS
 
 # Faculdades / Unidades organizacionais incluídas
 FACULDADES_INCLUIDAS = ['001']    # Nível de Curso
