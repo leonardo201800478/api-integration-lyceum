@@ -14,7 +14,7 @@ from core.database import execute_query, fetch_all, fetch_one, get_db_connection
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("lyceum_sync.models.docente")
 
 
 class LyDocenteModel:
@@ -235,7 +235,7 @@ class LyDocenteModel:
             cpf = cls._normalize_value(data.get('cpf'))
             num_func = cls._normalize_value(data.get('num_func'))
             if not all([cpf, num_func]):
-                logger.warning(f"Docente sem campos obrigatórios: {data}")
+                logger.warning("Registro docente ignorado: campos obrigatórios ausentes.")
                 return False
 
             columns = ['cpf', 'num_func']
@@ -302,7 +302,10 @@ class LyDocenteModel:
                     errors += 1
             conn.commit()
 
-        logger.info(f"Batch insert: {success} sucessos, {errors} erros, total {len(data_list)}")
+        logger.info(
+            "Batch insert LY_DOCENTE | inseridos=%d | erros=%d | recebidos=%d",
+            success, errors, len(data_list),
+        )
         return success
 
     @classmethod
