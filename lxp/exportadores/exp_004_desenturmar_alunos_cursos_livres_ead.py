@@ -12,7 +12,6 @@ import pandas as pd
 from core.api_client import AlunoAPIClient
 from core.logger import logger
 
-# Constantes com valores fixos – mesmos utilizados no arquivo de inclusão.
 EXTERNAL_CLASS_SUBJECT_ID = 'd575b0e5-9193-4737-bdc2-567f5bf246f7'
 EXTERNAL_CURRICULUM_ID = '998202621'
 EXTERNAL_PERIOD_ID = 'ed45c7d0-6e6e-466b-b9d1-43fcd6cbd9d4'
@@ -35,17 +34,9 @@ COLUNAS_ENROLLMENT = [
 
 
 def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
-    """Transforma um aluno não ativo da API no registro esperado pelo CSV.
+    """Transforma aluno não ativo da unidade 002 no registro do CSV delete.
 
-    A matrícula é a única informação variável do registro. Os demais
-    identificadores são constantes definidas para a integração LXP.
-
-    Args:
-        aluno: Registro retornado pelo endpoint de alunos do Lyceum.
-
-    Returns:
-        Registro no layout de enturmação ou None quando o aluno não pertence
-        à unidade 002, continua ativo ou não possui matrícula válida.
+    A matrícula é o único dado variável; os demais identificadores são fixos.
     """
     situacao = aluno.get('sit_aluno')
     unidade = aluno.get('unidade_ensino')
@@ -54,8 +45,6 @@ def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
     if str(unidade or '').strip() != UNIDADE_ENSINO:
         return None
 
-    # NULL, vazio e qualquer situação diferente de Ativo são elegíveis
-    # para desenturmação, conforme a regra definida para este exportador.
     if isinstance(situacao, str) and situacao.strip() == SITUACAO_ATIVA:
         return None
 
@@ -79,16 +68,11 @@ def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
     }
 
 
-def run() -> bool:
-    """Gera o CSV de delete a partir da consulta completa à API Lyceum.
+def run(alunos_api: list[dict[str, Any]] | None = None) -> bool:
+    """Gera o CSV de delete usando a resposta compartilhada da API.
 
-    Não consulta LY_ALUNO local, pois o sincronizador dessa tabela mantém
-    somente alunos ativos. A API é a fonte necessária para recuperar também
-    os alunos inativos que foram descartados da persistência local.
-
-    Returns:
-        True quando o CSV é gerado; False quando ocorre falha na consulta,
-        transformação ou gravação.
+    Quando alunos_api é fornecido por lxp.main, não realiza nova chamada.
+    A consulta própria é mantida para permitir execução isolada do módulo.
     """
     logger.info("=== INÍCIO DA GERAÇÃO DE ARQUIVO DE DESENTURMAÇÃO (DELETE) ===")
     api: AlunoAPIClient | None = None
@@ -96,14 +80,13 @@ def run() -> bool:
     try:
         os.makedirs('exportacoes/lxp', exist_ok=True)
 
-        logger.info("Consultando todos os alunos na API Lyceum...")
-        api = AlunoAPIClient()
-        alunos_api = api.get_alunos()
+        if alunos_api is None:
+            logger.info("Consulta isolada: buscando alunos na API Lyceum...")
+            api = AlunoAPIClient()
+            alunos_api = api.get_alunos()
 
         if not isinstance(alunos_api, list):
-            raise TypeError(
-                "A API Lyceum não retornou uma lista válida de alunos."
-            )
+            raise TypeError("A lista de alunos da API Lyceum é inválida.")
 
         registros = [
             registro
@@ -113,9 +96,7 @@ def run() -> bool:
         ]
 
         df_csv = pd.DataFrame(registros, columns=COLUNAS_ENROLLMENT)
-        caminho = (
-            'exportacoes/lxp/enrollment-class-subject.unifoa2.delete.csv'
-        )
+        caminho = 'exportacoes/lxp/enrollment-class-subject.unifoa2.delete.csv'
         df_csv.to_csv(
             caminho,
             sep=';',
@@ -129,15 +110,10 @@ def run() -> bool:
             UNIDADE_ENSINO,
         )
         logger.info("Arquivo de delete salvo em: %s", caminho)
-        logger.info("Geração do arquivo de delete concluída.")
         return True
 
     except Exception:
-        # Em caso de falha da API, não gerar CSV vazio: isso poderia ser
-        # interpretado como uma execução válida sem alunos a desenturmar.
-        logger.exception(
-            "Falha na consulta ou geração do arquivo de desenturmação."
-        )
+        logger.exception("Falha na geração do arquivo de desenturmação.")
         return False
 
     finally:

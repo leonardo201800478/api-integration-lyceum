@@ -46,8 +46,20 @@ logging.getLogger("models.ly_aluno").setLevel(logging.WARNING)
 # ----------------------------------------------------------------------
 # Função principal otimizada
 # ----------------------------------------------------------------------
-def run(modo: str = "completo") -> dict[str, int | float]:
-    """Executa sincronização sem logs individuais e com máximo desempenho."""
+def run(
+    modo: str = "completo",
+    alunos_api: list[dict] | None = None,
+) -> dict[str, int | float]:
+    """Atualiza LY_ALUNO usando dados recebidos ou consulta a API uma vez.
+
+    Args:
+        modo: ``completo`` ou ``incremental``.
+        alunos_api: Resposta já obtida pelo orquestrador. Quando fornecida,
+            evita uma nova chamada ao endpoint de alunos.
+
+    Returns:
+        Estatísticas da sincronização.
+    """
     if modo not in ("completo", "incremental"):
         raise ValueError("Modo inválido. Use 'completo' ou 'incremental'.")
 
@@ -60,9 +72,16 @@ def run(modo: str = "completo") -> dict[str, int | float]:
     # 1. Garante existência da tabela
     AlunoModel.create_table()
 
-    # 2. Busca todos os alunos via API (GET)
-    api = AlunoAPIClient()
-    alunos_api = api.get_alunos()
+    # 2. Reutiliza a resposta recebida pelo orquestrador ou consulta a API.
+    if alunos_api is None:
+        api = AlunoAPIClient()
+        try:
+            alunos_api = api.get_alunos()
+        finally:
+            api.close()
+
+    if not isinstance(alunos_api, list):
+        raise TypeError("A API Lyceum não retornou uma lista válida de alunos.")
 
     if not alunos_api:
         logger.warning("API retornou lista vazia ou None")
