@@ -17,7 +17,7 @@ EXTERNAL_CURRICULUM_ID = '998202621'
 EXTERNAL_PERIOD_ID = 'ed45c7d0-6e6e-466b-b9d1-43fcd6cbd9d4'
 EXTERNAL_ENROLLMENT_STATUS_ID = 'eccd4f88-229c-4458-8177-cacc85cbdbb8'
 
-UNIDADE_ENSINO = '002'
+UNIDADES_ENSINO = {'001', '002'}
 SITUACAO_ATIVA = 'Ativo'
 
 COLUNAS_ENROLLMENT = [
@@ -34,7 +34,7 @@ COLUNAS_ENROLLMENT = [
 
 
 def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
-    """Transforma aluno não ativo da unidade 002 no registro do CSV delete.
+    """Transforma aluno não ativo das unidades 001 e 002 no registro do CSV delete.
 
     A matrícula é o único dado variável; os demais identificadores são fixos.
     """
@@ -42,7 +42,7 @@ def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
     unidade = aluno.get('unidade_ensino')
     matricula = aluno.get('aluno')
 
-    if str(unidade or '').strip() != UNIDADE_ENSINO:
+    if str(unidade or '').strip() not in UNIDADES_ENSINO:
         return None
 
     if isinstance(situacao, str) and situacao.strip() == SITUACAO_ATIVA:
@@ -50,8 +50,8 @@ def _aluno_para_desenturmar(aluno: dict[str, Any]) -> dict[str, str] | None:
 
     if matricula is None or not str(matricula).strip():
         logger.warning(
-            "Registro não ativo da unidade %s ignorado por não possuir matrícula.",
-            UNIDADE_ENSINO,
+            "Registro não ativo das unidades %s ignorado por não possuir matrícula.",
+            ", ".join(sorted(UNIDADES_ENSINO)),
         )
         return None
 
@@ -105,9 +105,9 @@ def run(alunos_api: list[dict[str, Any]] | None = None) -> bool:
         )
 
         logger.info(
-            "%s matrículas não ativas da unidade %s exportadas.",
+            "%s matrículas não ativas das unidades %s exportadas.",
             len(df_csv),
-            UNIDADE_ENSINO,
+            ", ".join(sorted(UNIDADES_ENSINO)),
         )
         logger.info("Arquivo de delete salvo em: %s", caminho)
         return True
