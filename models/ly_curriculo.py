@@ -11,7 +11,9 @@ MIGRAÇÃO AUTOMÁTICA:
 """
 
 import logging
-from typing import Any
+from typing import Any, ClassVar
+
+import pyodbc
 
 from core.database import execute_query, fetch_one, get_db_connection
 
@@ -24,7 +26,7 @@ class LyCurriculoModel:
     TABLE_NAME = "LY_CURRICULO"
     DB_NAME = "lyceum"
 
-    API_FIELDS = [
+    API_FIELDS: ClassVar[list[str]] = [
         'curriculo', 'curso', 'turno', 'prazo_ideal', 'prazo_max',
         'ano_ini', 'sem_ini', 'regime', 'aulas_previstas', 'creditos',
         'situacao', 'stamp_atualizacao', 'dt_homolog', 'dt_extincao',
@@ -172,7 +174,7 @@ class LyCurriculoModel:
             for sql in steps:
                 execute_query(sql.strip(), database_name=cls.DB_NAME)
             logger.info("Migração da coluna [id] concluída com sucesso.")
-        except Exception as e:
+        except pyodbc.Error as e:
             logger.error(f"Erro durante migração da coluna [id]: {e}")
             raise
 
@@ -298,13 +300,13 @@ class LyCurriculoModel:
             for idx_sql in indexes:
                 try:
                     execute_query(idx_sql, database_name=cls.DB_NAME)
-                except Exception as e:
+                except pyodbc.Error as e:
                     logger.warning(f"Erro ao criar índice: {e}")
 
             logger.info(f"Tabela {cls.TABLE_NAME} criada com sucesso.")
             return True
 
-        except Exception as e:
+        except pyodbc.Error as e:
             logger.error(f"Erro ao criar tabela {cls.TABLE_NAME}: {e}")
             return False
 
@@ -315,7 +317,7 @@ class LyCurriculoModel:
             execute_query(f"DELETE FROM [{cls.TABLE_NAME}]", database_name=cls.DB_NAME)
             logger.info(f"Tabela {cls.TABLE_NAME} limpa.")
             return True
-        except Exception as e:
+        except pyodbc.Error as e:
             logger.error(f"Erro ao limpar tabela {cls.TABLE_NAME}: {e}")
             return False
 
@@ -324,17 +326,19 @@ class LyCurriculoModel:
     # ------------------------------------------------------------------
 
     @classmethod
-    def _build_columns_and_values(cls, data: dict):
+    def _build_columns_and_values(
+        cls, data: dict
+    ) -> tuple[str, list[str], list[Any]] | None:
         """
         Monta listas de colunas e valores a partir de um dict de dados da API.
-        Retorna (generated_id, columns, values) ou (None, None, None) se inválido.
+        Retorna a tupla de dados ou None quando faltam curso/currículo.
         """
         curriculo_id = cls._normalize_value(data.get('curriculo'))
         curso_id = cls._normalize_value(data.get('curso'))
         turno_val = cls._normalize_value(data.get('turno'))  # pode ser None
 
         if not curriculo_id or not curso_id:
-            return None, None, None
+            return None
 
         generated_id = cls._generate_id(curso_id, curriculo_id, turno_val)
 
@@ -355,12 +359,13 @@ class LyCurriculoModel:
     def insert(cls, data: dict) -> bool:
         """Insere um currículo. Ignora silenciosamente se o id já existir."""
         try:
-            generated_id, columns, values = cls._build_columns_and_values(data)
+            result = cls._build_columns_and_values(data)
 
-            if generated_id is None:
+            if result is None:
                 logger.warning(f"Currículo sem código ou curso: {data}")
                 return False
 
+            generated_id, columns, values = result
             columns_str = ', '.join([f"[{c}]" for c in columns])
             placeholders = ', '.join(['?' for _ in values])
 
@@ -373,7 +378,7 @@ class LyCurriculoModel:
             execute_query(sql, (generated_id, *values), database_name=cls.DB_NAME)
             return True
 
-        except Exception as e:
+        except pyodbc.Error as e:
             logger.error(f"Erro ao inserir currículo {data.get('curriculo')}: {e}")
             return False
 
@@ -391,13 +396,14 @@ class LyCurriculoModel:
 
             for data in data_list:
                 try:
-                    generated_id, columns, values = cls._build_columns_and_values(data)
+                    result = cls._build_columns_and_values(data)
 
-                    if generated_id is None:
+                    if result is None:
                         logger.warning(f"Currículo sem código ou curso: {data}")
                         error_count += 1
                         continue
 
+                    generated_id, columns, values = result
                     columns_str = ', '.join([f"[{c}]" for c in columns])
                     placeholders = ', '.join(['?' for _ in values])
 
@@ -410,7 +416,7 @@ class LyCurriculoModel:
                     cursor.execute(sql, (generated_id, *values))
                     success_count += 1
 
-                except Exception as e:
+                except pyodbc.Error as e:
                     logger.error(f"Erro ao inserir currículo {data.get('curriculo')}: {e}")
                     error_count += 1
                     continue
@@ -445,6 +451,6 @@ class LyCurriculoModel:
 
             return results
 
-        except Exception as e:
+        except pyodbc.Error as e:
             logger.error(f"Erro ao obter resumo: {e}")
             return {}
