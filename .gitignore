@@ -37,6 +37,7 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.pyc
 
 # Banco de dados SQLite
 *.db
@@ -71,3 +72,5 @@ Thumbs.db
 # Exportações temporárias
 *.csv
 *.xlsx
+core/__pycache__/config.cpython-312.pyc
+core/__pycache__/database.cpython-312.pyc
