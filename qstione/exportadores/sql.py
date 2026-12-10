@@ -1,7 +1,8 @@
 # qstione/exportadores/sql.py
 
 import os
-from datetime import datetime
+import sqlite3
+from datetime import datetime, timezone
 
 from core.database import get_db_connection
 
@@ -9,7 +10,7 @@ from core.database import get_db_connection
 class ExportadorSQL:
     def exportar_banco_completo(self, pasta_saida='backups'):
         os.makedirs(pasta_saida, exist_ok=True)
-        data_hora = datetime.now().strftime('%Y%m%d_%H%M%S')
+        data_hora = datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')
         nome_arquivo = f"qstione_backup_{data_hora}.sql"
         caminho_arquivo = os.path.join(pasta_saida, nome_arquivo)
 
@@ -18,7 +19,7 @@ class ExportadorSQL:
                 cursor = conn.cursor()
                 with open(caminho_arquivo, 'w', encoding='utf-8') as f:
                     f.write("-- Backup do banco Qstione (SQL Server)\n")
-                    f.write(f"-- Gerado em: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+                    f.write(f"-- Gerado em: {datetime.now(tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}\n\n")
 
                     # Listar tabelas
                     cursor.execute("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'")
@@ -62,6 +63,6 @@ class ExportadorSQL:
                     f.write("\n-- Fim do backup\n")
             print(f"✓ Backup SQL gerado: {caminho_arquivo}")
             return caminho_arquivo
-        except Exception as e:
+        except (sqlite3.Error, OSError) as e:
             print(f"✗ Erro ao gerar backup SQL: {e}")
             return None

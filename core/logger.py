@@ -1,7 +1,7 @@
 # core/logger.py
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def setup_logger():
@@ -16,7 +16,7 @@ def setup_logger():
     )
     
     # Handler para arquivo
-    file_handler = logging.FileHandler(f'sync_{datetime.now().strftime("%Y%m%d")}.log')
+    file_handler = logging.FileHandler(f'sync_{datetime.now(timezone.utc).strftime("%Y%m%d")}.log')
     file_handler.setFormatter(formatter)
     
     # Handler para console

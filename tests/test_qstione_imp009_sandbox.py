@@ -131,8 +131,11 @@ def enviar(cliente: ClienteQstione, transacao: str, registro: dict) -> bool:
     if not resultado.sucesso:
         print(f"❌ {transacao} rejeitada pela API.")
         for erro in resultado.erros:
-            print("   ERRO API | registro=%s | excecao=%s | detalhes=%s" % (
-                erro.get("numeroRegistro"), erro.get("nomeExcecao"), erro.get("detalhesFalha")))
+            print(
+                f"   ERRO API | registro={erro.get('numeroRegistro')} "
+                f"| excecao={erro.get('nomeExcecao')} "
+                f"| detalhes={erro.get('detalhesFalha')}"
+            )
         return False
     print(f"✅ {transacao} aceita com sucesso.")
     return True

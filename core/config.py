@@ -62,10 +62,10 @@ class Config:
     SQL_SERVER_DATABASE_LXP: str = os.getenv("SQL_SERVER_DATABASE_LXP", "lxp")
 
     # Paginação da API
-    API_PAGE_START: int = int(os.getenv("API_PAGE_START", 0))
-    API_PAGE_SIZE: int = int(os.getenv("API_PAGE_SIZE", 100))
-    API_TIMEOUT: int = int(os.getenv("API_TIMEOUT", 30))
-    API_DELAY_BETWEEN_REQUESTS: float = float(os.getenv("API_DELAY_BETWEEN_REQUESTS", 0.1))
+    API_PAGE_START: int = int(os.getenv("API_PAGE_START", "0"))
+    API_PAGE_SIZE: int = int(os.getenv("API_PAGE_SIZE", "100"))
+    API_TIMEOUT: int = int(os.getenv("API_TIMEOUT", "30"))
+    API_DELAY_BETWEEN_REQUESTS: float = float(os.getenv("API_DELAY_BETWEEN_REQUESTS", "0.1"))
 
 
 config = Config()

@@ -285,7 +285,7 @@ def get_db_connection(
                     ),
                 )
 
-            except Exception as rollback_exc:
+            except pyodbc.Error as rollback_exc:
 
                 logger.error(
                     "Erro durante ROLLBACK: %s",
@@ -306,7 +306,7 @@ def get_db_connection(
                     "Conexão SQL Server fechada."
                 )
 
-            except Exception as close_exc:
+            except pyodbc.Error as close_exc:
 
                 logger.warning(
                     "Erro ao fechar conexão SQL Server: %s",
@@ -385,9 +385,12 @@ def execute_query(
 
                 cursor.close()
 
-            except Exception:
+            except pyodbc.Error as close_exc:
 
-                pass
+                logger.warning(
+                    "Erro ao fechar cursor SQL Server: %s",
+                    close_exc,
+                )
 
 
 # ============================================================================
@@ -457,9 +460,11 @@ def fetch_all(
 
                 cursor.close()
 
-            except Exception:
+            except pyodbc.Error:
 
-                pass
+                logger.exception(
+                    "Falha ao fechar o cursor do banco de dados."
+                )
 
 
 # ============================================================================
@@ -531,6 +536,9 @@ def fetch_one(
 
                 cursor.close()
 
-            except Exception:
+            except Exception as exc:
 
-                pass
+                logger.exception(
+                    "Erro ao fechar o cursor do banco de dados.",
+                    exc_info=exc,
+                )

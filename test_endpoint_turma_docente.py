@@ -9,7 +9,7 @@ Guarda as chaves de cada página em um arquivo JSON para comparação.
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_ROOT)
@@ -36,7 +36,7 @@ def get_chaves_por_pagina():
     """
     client = get_turma_docente_client()
     resultados = {
-        "execution_time": datetime.now().isoformat(),
+        "execution_time": datetime.now(timezone.utc).isoformat(),
         "pages": {}
     }
 
@@ -127,7 +127,7 @@ def main():
 
     # Comparar com anterior
     print("\n🔍 Comparando com execução anterior...")
-    diff = comparar_com_anterior(novo_resultado)
+    comparar_com_anterior(novo_resultado)
 
     # Perguntar se deseja salvar como referência para próxima
     resposta = input("\nDeseja salvar este resultado como referência para a próxima execução? (s/N): ")

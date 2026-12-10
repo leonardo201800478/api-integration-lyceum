@@ -116,11 +116,10 @@ def enviar(cliente: ClienteQstione, transacao: str, registro: dict) -> bool:
         print(f"❌ {transacao} rejeitada pela API.")
         for erro in resultado.erros:
             print(
-                "   ERRO API | registro=%s | excecao=%s | detalhes=%s"
-                % (
-                    erro.get("numeroRegistro"),
-                    erro.get("nomeExcecao"),
-                    erro.get("detalhesFalha"),
+                "   ERRO API | registro={registro} | excecao={excecao} | detalhes={detalhes}".format(
+                    registro=erro.get("numeroRegistro"),
+                    excecao=erro.get("nomeExcecao"),
+                    detalhes=erro.get("detalhesFalha"),
                 )
             )
         return False
@@ -154,7 +153,7 @@ def main() -> int:
         print("Ordem de envio: IMP-001 → IMP-010")
 
     except Exception as exc:
-        logger.exception("Falha na preparacao do teste IMP-010: %s", exc)
+        logger.exception("Falha na preparacao do teste IMP-010")
         print(f"\n❌ FALHA: {exc}")
         print(f"Log: {LOG_PATH}")
         return 1

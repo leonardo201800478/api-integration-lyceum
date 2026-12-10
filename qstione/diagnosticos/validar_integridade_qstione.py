@@ -9,6 +9,8 @@ Não altera dados. Executa somente consultas no banco [qstione].[dbo].
 import os
 import sys
 
+import pyodbc
+
 ROOT = os.path.dirname(
     os.path.dirname(
         os.path.dirname(
@@ -114,7 +116,7 @@ def main():
                     """,
                 )
                 print(f"{tabela:35} {total:>8}")
-            except Exception as exc:
+            except pyodbc.Error as exc:
                 falhas += 1
                 print(f"{tabela:35} ERRO: {exc}")
 

@@ -194,14 +194,14 @@ def gerar_pdf(codigo, titulo, ementa):
 # =========================
 # EXECUÇÃO
 # =========================
-for i, row in df.iterrows():
+for i, (_, row) in enumerate(df.iterrows(), start=1):
     gerar_pdf(
         row["atc_cd_atividade"],
         row["atc_nm_atividade"],
         row["atc_ds_ementa"]
     )
 
-    if (i + 1) % 100 == 0:
-        print(f"{i+1} PDFs gerados...")
+    if i % 100 == 0:
+        print(f"{i} PDFs gerados...")
 
 print("✔ Todos os PDFs foram gerados com sucesso.")

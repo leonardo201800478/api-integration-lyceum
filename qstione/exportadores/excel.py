@@ -5,7 +5,7 @@ Adaptado para funcionar com dados provenientes dos importadores SQL Server.
 """
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import openpyxl
@@ -44,7 +44,7 @@ class ExportadorExcel:
             dados = []
 
         # Nome do arquivo com timestamp
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')
         nome_arquivo = f"{nome_tabela}_{timestamp}.xlsx"
         caminho_arquivo = os.path.join(self.caminho_saida, nome_arquivo)
 
@@ -53,6 +53,8 @@ class ExportadorExcel:
 
         # ---------- Aba "Dados a Importar" ----------
         ws_dados = wb.active
+        if ws_dados is None:
+            ws_dados = wb.create_sheet()
         ws_dados.title = "Dados a Importar"
 
         # Estilos
@@ -131,9 +133,9 @@ class ExportadorExcel:
         # Salva o arquivo
         try:
             wb.save(caminho_arquivo)
-        except Exception as e:
+        except (OSError, ValueError) as e:
             print(f"  ✗ Erro ao salvar planilha {nome_arquivo}: {e}")
-            return None
+            return ""
 
         # Mensagem de resultado
         print(f"✓ Planilha gerada: {caminho_arquivo}")

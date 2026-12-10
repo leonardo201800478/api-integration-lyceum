@@ -13,6 +13,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -40,7 +41,9 @@ logger.addHandler(handler)
 logger.propagate = False
 
 
-def buscar_cadeia() -> tuple[dict, dict, dict, dict]:
+def buscar_cadeia() -> tuple[
+    dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any]
+]:
     """Seleciona um IMP-013 com curso e disciplina correspondentes."""
     sql = """
         SELECT TOP 1
@@ -80,7 +83,7 @@ def buscar_cadeia() -> tuple[dict, dict, dict, dict]:
         LEFT JOIN dbo.[imp_005_ofertas] o
             ON LTRIM(RTRIM(CAST(o.[codigoDisciplina] AS NVARCHAR(100)))) =
                LTRIM(RTRIM(CAST(ua.[codigoDisciplina] AS NVARCHAR(100))))
-           AND LTRIM(RTRIM(CAST(o.[semestreOferta] AS NVARCHAR(50)))) = '2026.2'
+           AND LTRIM(RTRIM(CAST(o.[semestreOferta] AS NVARCHAR(50)))) = '2027.1'
         WHERE ua.[codigoUnidade] IS NOT NULL
           AND LTRIM(RTRIM(CAST(ua.[codigoUnidade] AS NVARCHAR(200)))) <> ''
           AND ua.[nomeUnidade] IS NOT NULL
@@ -177,8 +180,11 @@ def enviar(cliente: ClienteQstione, transacao: str, registro: dict) -> bool:
         print(f"❌ {transacao} rejeitada pela API.")
         for erro in resultado.erros:
             print(
-                "   ERRO API | registro=%s | excecao=%s | detalhes=%s"
-                % (erro.get("numeroRegistro"), erro.get("nomeExcecao"), erro.get("detalhesFalha"))
+                "   ERRO API | registro={erro_numeroRegistro} | excecao={erro_nomeExcecao} | detalhes={erro_detalhesFalha}".format(
+                    erro_numeroRegistro=erro.get("numeroRegistro"),
+                    erro_nomeExcecao=erro.get("nomeExcecao"),
+                    erro_detalhesFalha=erro.get("detalhesFalha"),
+                )
             )
         return False
 
@@ -209,7 +215,7 @@ def main() -> int:
         print("Ordem de envio: IMP-001 → IMP-002 → IMP-005 → IMP-013")
 
     except Exception as exc:
-        logger.exception("Falha na preparacao do teste IMP-013: %s", exc)
+        logger.exception("Falha na preparacao do teste IMP-013")
         print(f"\n❌ FALHA: {exc}")
         print(f"Log: {LOG_FILE}")
         return 1
@@ -236,7 +242,7 @@ def main() -> int:
             if not enviar(cliente, "IMP-005", oferta):
                 return 1
         else:
-            print("\nIMP-005: nenhuma oferta 2026.2 correspondente encontrada localmente;")
+            print("\nIMP-005: nenhuma oferta 2027.1 correspondente encontrada localmente;")
             print("         prosseguindo com IMP-013, pois IMP-013 depende de curso/disciplina.")
 
         if not enviar(cliente, "IMP-013", unidade):
