@@ -257,7 +257,7 @@ class LyDocenteModel:
             execute_query(sql, tuple(values), database_name=cls.DB_NAME)
             return True
         except Exception as e:
-            logger.error(f"Erro ao inserir docente {data.get('cpf')}/{data.get('num_func')}: {e}")
+            logger.exception("Falha ao inserir docente (matrícula=%s).", data.get("num_func"))
             return False
 
     @classmethod
@@ -275,7 +275,7 @@ class LyDocenteModel:
                     cpf = cls._normalize_value(data.get('cpf'))
                     num_func = cls._normalize_value(data.get('num_func'))
                     if not all([cpf, num_func]):
-                        logger.warning(f"Docente sem campos obrigatórios: {data}")
+                        logger.warning("Registro docente ignorado no lote: campos obrigatórios ausentes.")
                         errors += 1
                         continue
 
@@ -298,7 +298,7 @@ class LyDocenteModel:
                     cursor.execute(sql, tuple(values))
                     success += 1
                 except Exception as e:
-                    logger.error(f"Erro ao inserir docente {data.get('cpf')}/{data.get('num_func')}: {e}")
+                    logger.exception("Falha ao inserir docente no lote (matrícula=%s).", data.get("num_func"))
                     errors += 1
             conn.commit()
 
