@@ -31,6 +31,7 @@ if str(RAIZ_PROJETO) not in sys.path:
 from core.api_client import get_grade_client
 from core.config import config
 from core.database import fetch_all
+from core.logger import logger as _central_logger  # noqa: F401
 from models.ly_grade import LyGradeModel
 from qstione.config.filtros import ANO_VIGENTE, PERIODOS_VIGENTES
 
@@ -81,10 +82,23 @@ def buscar_chaves_grade() -> list[dict[str, Any]]:
     """
     parametros = (ANO_VIGENTE, *periodos)
 
+    inicio = time.perf_counter()
+    logger.info(
+        "Consulta SQL iniciada | banco=%s | view=%s | ano=%s | semestres=%s",
+        config.SQL_SERVER_DATABASE_LYCEUM,
+        VIEW_NAME,
+        ANO_VIGENTE,
+        periodos,
+    )
     rows = fetch_all(
         query,
         parametros,
         database_name=config.SQL_SERVER_DATABASE_LYCEUM,
+    )
+    logger.info(
+        "Consulta SQL concluída | linhas=%d | duração=%.2fs",
+        len(rows),
+        time.perf_counter() - inicio,
     )
 
     campos = API_KEY_FIELDS
@@ -203,7 +217,11 @@ def run() -> bool:
         resumo_inicial = LyGradeModel.get_summary()
         logger.info("Resumo inicial da tabela: %s", resumo_inicial)
 
-        logger.info("Consultando combinações em %s...", VIEW_NAME)
+        logger.info(
+            "Etapa 1/4 | origem SQL | banco=%s | view=%s",
+            config.SQL_SERVER_DATABASE_LYCEUM,
+            VIEW_NAME,
+        )
         chaves_brutas = buscar_chaves_grade()
 
         if not chaves_brutas:
@@ -227,6 +245,11 @@ def run() -> bool:
             )
             return True
 
+        logger.info(
+            "Etapa 2/4 | API Lyceum | endpoint=/v2/tabela/grades | "
+            "consultas_previstas=%d",
+            len(chaves_validas),
+        )
         cliente = get_grade_client()
         grades_brutas: list[dict[str, Any]] = []
         consultas_sem_resultado = 0
@@ -244,16 +267,38 @@ def run() -> bool:
                 chave["turno"],
             )
 
-            grade = cliente.get_grade(**chave)
+            inicio_consulta = time.perf_counter()
+            try:
+                grade = cliente.get_grade(**chave)
+            except Exception:
+                logger.exception(
+                    "Falha na consulta à API | índice=%d/%d | chave=%s",
+                    indice,
+                    total,
+                    chave,
+                )
+                raise
+
+            duracao_consulta = time.perf_counter() - inicio_consulta
             if grade is None:
                 consultas_sem_resultado += 1
                 logger.warning(
-                    "API não retornou grade para a chave: %s",
+                    "API sem registro | índice=%d/%d | chave=%s | duração=%.2fs",
+                    indice,
+                    total,
                     chave,
+                    duracao_consulta,
                 )
                 continue
 
             grades_brutas.append(grade)
+            logger.info(
+                "API OK | índice=%d/%d | chave=%s | duração=%.2fs",
+                indice,
+                total,
+                chave,
+                duracao_consulta,
+            )
 
         logger.info(
             "Consultas concluídas | combinações=%d | grades_recebidas=%d "
@@ -280,12 +325,30 @@ def run() -> bool:
 
         gerar_estatisticas(grades_validas)
 
-        logger.info("Iniciando FULL REFRESH de LY_GRADE...")
+        logger.info(
+            "Etapa 3/4 | persistência | registros_validados=%d",
+            len(grades_validas),
+        )
+        logger.warning(
+            "FULL REFRESH autorizado pelo fluxo | os %d registros atuais serão removidos.",
+            resumo_inicial.get("total", "quantidade não informada")
+            if isinstance(resumo_inicial, dict) else resumo_inicial,
+        )
+        inicio_persistencia = time.perf_counter()
+        logger.info("Iniciando limpeza de LY_GRADE...")
         if not LyGradeModel.clear_table():
             logger.error("Falha ao limpar LY_GRADE; inserção cancelada.")
             return False
+        logger.info("Limpeza de LY_GRADE concluída.")
 
+        logger.info("Iniciando inserção em lote | registros=%d", len(grades_validas))
         inseridas = LyGradeModel.batch_insert(grades_validas)
+        logger.info(
+            "Inserção finalizada | solicitadas=%d | inseridas=%d | duração=%.2fs",
+            len(grades_validas),
+            inseridas,
+            time.perf_counter() - inicio_persistencia,
+        )
         if inseridas != len(grades_validas):
             logger.error(
                 "Inserção incompleta: %d de %d grades.",
@@ -295,10 +358,29 @@ def run() -> bool:
             return False
 
         resumo_final = LyGradeModel.get_summary()
+        logger.info(
+            "Etapa 4/4 | conferência pós-carga | resumo_final=%s",
+            resumo_final,
+        )
         tempo_total = time.perf_counter() - tempo_inicio
         taxa = inseridas / tempo_total if tempo_total > 0 else 0
 
-        logger.info("SINCRONIA CONCLUÍDA | resumo=%s", resumo_final)
+        logger.info("SINCRONIA CONCLUÍDA COM SUCESSO | resumo=%s", resumo_final)
+        logger.info(
+            "Controle final | chaves_view=%d | chaves_validas=%d | "
+            "chaves_descartadas=%d | consultas_api=%d | sem_resultado=%d | "
+            "grades_recebidas=%d | grades_validas=%d | grades_descartadas=%d | "
+            "inseridas=%d",
+            len(chaves_brutas),
+            len(chaves_validas),
+            chaves_descartadas,
+            total,
+            consultas_sem_resultado,
+            len(grades_brutas),
+            len(grades_validas),
+            grades_descartadas,
+            inseridas,
+        )
         logger.info(
             "Tempo total=%.2fs | inseridas=%d | taxa=%.2f registros/s",
             tempo_total,
@@ -313,7 +395,11 @@ def run() -> bool:
 
     finally:
         if cliente is not None:
-            cliente.close()
+            try:
+                cliente.close()
+                logger.info("Sessão da API Lyceum encerrada.")
+            except Exception:
+                logger.exception("Falha ao encerrar a sessão da API Lyceum.")
 
 
 def main() -> int:
