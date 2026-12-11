@@ -3,9 +3,9 @@
 sync/sync_ly_grades.py
 Sincronização FULL REFRESH da tabela local LY_GRADE.
 
-A origem das chaves de consulta é dbo.VW_QSTIONE_ALUNO_GRADE, filtrada
-pelos períodos definidos em qstione/config/filtros.py. Cada combinação
-distinta é consultada individualmente no endpoint /v2/tabela/grades.
+A origem das chaves de consulta é dbo.VW_QSTIONE_ALUNO_GRADE, sem filtros
+de ano ou semestre. Cada combinação distinta de curriculo, curso,
+disciplina e turno é consultada uma única vez no endpoint /v2/tabela/grades.
 """
 
 import logging
@@ -33,8 +33,6 @@ from core.config import config
 from core.database import fetch_all
 from core.logger import logger as _central_logger  # noqa: F401
 from models.ly_grade import LyGradeModel
-from qstione.config.filtros import ANO_VIGENTE, PERIODOS_VIGENTES
-
 logger = logging.getLogger("lyceum_sync.sync.grades")
 
 VIEW_NAME = "dbo.VW_QSTIONE_ALUNO_GRADE"
@@ -45,26 +43,18 @@ TOP_N = 5
 
 def buscar_chaves_grade() -> list[dict[str, Any]]:
     """
-    Busca na VIEW as combinações de grade do período vigente.
+    Busca todas as combinações de grade existentes na VIEW, sem filtros
+    de ano ou semestre.
 
-    O ano e os semestres são importados da configuração central do Qstione.
-    A VIEW deve expor curriculo, curso, disciplina, turno, ano e semestre.
+    A consulta SQL retorna combinações distintas dos quatro campos que
+    compõem a chave exigida pelo endpoint de grades.
 
     Returns:
         Lista de dicionários com os quatro campos usados na chave da API.
 
     Raises:
-        ValueError: Se não houver períodos configurados.
         Exception: Erros de conexão ou consulta ao SQL Server são propagados.
     """
-    periodos = [int(periodo) for periodo in PERIODOS_VIGENTES]
-
-    if not periodos:
-        raise ValueError(
-            "PERIODOS_VIGENTES está vazio; consulta à VIEW cancelada."
-        )
-
-    placeholders = ", ".join("?" for _ in periodos)
     query = f"""
         SELECT DISTINCT
             curriculo,
@@ -72,27 +62,21 @@ def buscar_chaves_grade() -> list[dict[str, Any]]:
             disciplina,
             turno
         FROM {VIEW_NAME}
-        WHERE ano = ?
-          AND semestre IN ({placeholders})
         ORDER BY
             curriculo,
             curso,
             disciplina,
             turno
     """
-    parametros = (ANO_VIGENTE, *periodos)
 
     inicio = time.perf_counter()
     logger.info(
-        "Consulta SQL iniciada | banco=%s | view=%s | ano=%s | semestres=%s",
+        "Consulta SQL iniciada | banco=%s | view=%s | filtros=nenhum",
         config.SQL_SERVER_DATABASE_LYCEUM,
         VIEW_NAME,
-        ANO_VIGENTE,
-        periodos,
     )
     rows = fetch_all(
         query,
-        parametros,
         database_name=config.SQL_SERVER_DATABASE_LYCEUM,
     )
     logger.info(
@@ -112,13 +96,17 @@ def validar_chaves_grade(
     chaves: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
     """
-    Remove chaves sem qualquer um dos quatro filtros obrigatórios da API.
+    Valida e deduplica as quatro partes obrigatórias da chave da API.
+
+    A deduplicação é feita após normalização (conversão para texto e remoção
+    de espaços), garantindo no máximo uma chamada por chave composta.
 
     Returns:
         Tupla contendo as chaves válidas e a quantidade descartada.
     """
     validas = []
     descartadas = 0
+    chaves_vistas: set[tuple[str, str, str, str]] = set()
 
     for chave in chaves:
         normalizada = {
@@ -128,18 +116,25 @@ def validar_chaves_grade(
             for campo in API_KEY_FIELDS
         }
 
-        if all(normalizada.values()):
-            validas.append(normalizada)
-        else:
+        if not all(normalizada.values()):
             descartadas += 1
             logger.warning(
                 "Chave de grade descartada por campo obrigatório ausente: %s",
                 {campo: normalizada[campo] for campo in API_KEY_FIELDS},
             )
+            continue
+
+        chave_composta = tuple(normalizada[campo] for campo in API_KEY_FIELDS)
+        if chave_composta in chaves_vistas:
+            continue
+
+        chaves_vistas.add(chave_composta)
+        validas.append(normalizada)
 
     return validas, descartadas
 
 
+def validar_grades(
 def validar_grades(
     grades: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
@@ -199,11 +194,7 @@ def run() -> bool:
     """
     logger.info("=" * 70)
     logger.info("INÍCIO DA SINCRONIA: LY_GRADE")
-    logger.info(
-        "Período configurado | ano=%s | semestres=%s",
-        ANO_VIGENTE,
-        PERIODOS_VIGENTES,
-    )
+    logger.info("Origem: todas as combinações distintas da VIEW, sem filtros.")
     logger.info("=" * 70)
 
     tempo_inicio = time.perf_counter()
@@ -226,7 +217,7 @@ def run() -> bool:
 
         if not chaves_brutas:
             logger.warning(
-                "A VIEW não retornou combinações para o período configurado. "
+                "A VIEW não retornou combinações. "
                 "LY_GRADE será preservada, sem executar FULL REFRESH."
             )
             return True
