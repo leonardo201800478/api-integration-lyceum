@@ -227,6 +227,8 @@ def run() -> bool:
         chaves_brutas = buscar_chaves_grade()
 
         if not chaves_brutas:
+            resultado = "CONCLUÍDO SEM ALTERAÇÕES"
+            motivo_persistencia = "VIEW sem chaves; tabela local preservada."
             logger.warning(
                 "A VIEW não retornou combinações. "
                 "LY_GRADE será preservada, sem executar FULL REFRESH."
@@ -242,6 +244,8 @@ def run() -> bool:
         )
 
         if not chaves_validas:
+            resultado = "CONCLUÍDO SEM ALTERAÇÕES"
+            motivo_persistencia = "Nenhuma chave válida; tabela local preservada."
             logger.warning(
                 "Nenhuma chave válida para consulta. LY_GRADE será preservada."
             )
@@ -345,6 +349,7 @@ def run() -> bool:
         )
 
         if erros_consulta:
+            resultado = "FALHA NAS CONSULTAS À API"
             motivo_persistencia = (
                 "FULL REFRESH bloqueado: uma ou mais consultas à API falharam."
             )
@@ -364,6 +369,10 @@ def run() -> bool:
 
         # Uma resposta vazia para todas as chaves não deve apagar a tabela local.
         if not grades_validas:
+            resultado = "CONCLUÍDO SEM ALTERAÇÕES"
+            motivo_persistencia = (
+                "Nenhuma grade válida retornada; tabela local preservada."
+            )
             logger.warning(
                 "Nenhuma grade válida foi retornada pela API. "
                 "LY_GRADE será preservada, sem FULL REFRESH."
@@ -392,6 +401,8 @@ def run() -> bool:
         motivo_persistencia = "FULL REFRESH em andamento."
         logger.info("Iniciando limpeza de LY_GRADE...")
         if not LyGradeModel.clear_table():
+            persistencia_status = "FALHOU"
+            motivo_persistencia = "Não foi possível limpar LY_GRADE; inserção cancelada."
             logger.error("Falha ao limpar LY_GRADE; inserção cancelada.")
             return False
         logger.info("Limpeza de LY_GRADE concluída.")
@@ -454,6 +465,8 @@ def run() -> bool:
 
     except Exception as exc:
         resultado = "FALHA CRÍTICA"
+        if persistencia_status == "EM EXECUÇÃO":
+            persistencia_status = "FALHA"
         motivo_persistencia = (
             f"Processo interrompido por {type(exc).__name__}: {exc}"
         )
