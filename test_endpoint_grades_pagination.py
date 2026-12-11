@@ -234,7 +234,7 @@ def main() -> int:
         )
         return 2
 
-    return 0 if test_pagination(
+    return 0 if verificar_paginacao(
         filters=filters,
         start_page=args.start_page,
         page_size=args.page_size,
