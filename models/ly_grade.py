@@ -222,6 +222,79 @@ class LyGradeModel:
         return success
 
     @classmethod
+    def replace_all(cls, data_list: list[dict]) -> int:
+        """
+        Substitui integralmente LY_GRADE em uma única transação.
+
+        Todos os campos definidos em API_FIELDS são enviados ao SQL Server,
+        inclusive valores None (gravados como NULL). O ID é gerado por
+        IDENTITY e os campos de controle locais recebem GETDATE().
+
+        A conexão gerenciada por get_db_connection() confirma a transação
+        somente se todas as operações terminarem sem exceção. Qualquer falha
+        provoca ROLLBACK, preservando os registros anteriores.
+
+        Args:
+            data_list: Registros completos retornados pelo endpoint de grades.
+
+        Returns:
+            Quantidade de registros inseridos.
+
+        Raises:
+            ValueError: Quando a lista está vazia ou algum registro não possui
+                os campos-chave obrigatórios.
+            Exception: Quando ocorre falha SQL; a exceção é propagada após
+                o ROLLBACK automático.
+        """
+        if not data_list:
+            raise ValueError(
+                "FULL REFRESH cancelado: nenhum registro foi fornecido."
+            )
+
+        required_fields = ("curriculo", "curso", "disciplina")
+        prepared_rows = []
+
+        for index, data in enumerate(data_list, start=1):
+            missing = [
+                field for field in required_fields
+                if cls._normalize_value(data.get(field)) is None
+            ]
+            if missing:
+                raise ValueError(
+                    f"Registro {index} sem campos obrigatórios: {missing}."
+                )
+
+            prepared_rows.append(
+                tuple(
+                    cls._normalize_value(data.get(field))
+                    for field in cls.API_FIELDS
+                )
+            )
+
+        columns = ", ".join(f"[{field}]" for field in cls.API_FIELDS)
+        placeholders = ", ".join("?" for _ in cls.API_FIELDS)
+        sql = f"""
+            INSERT INTO [{cls.TABLE_NAME}]
+                ({columns}, [data_importacao], [data_atualizacao])
+            VALUES
+                ({placeholders}, GETDATE(), GETDATE())
+        """
+
+        # DELETE e INSERT compartilham a mesma transação/conexão.
+        with get_db_connection(database_name=cls.DB_NAME) as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"DELETE FROM [{cls.TABLE_NAME}]")
+            for values in prepared_rows:
+                cursor.execute(sql, values)
+
+        inserted = len(prepared_rows)
+        logger.info(
+            "FULL REFRESH transacional concluído | inseridos=%d",
+            inserted,
+        )
+        return inserted
+
+    @classmethod
     def get_summary(cls) -> dict:
         """Retorna estatísticas da tabela."""
         queries = {
