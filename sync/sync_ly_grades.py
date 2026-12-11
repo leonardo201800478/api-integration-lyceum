@@ -136,7 +136,6 @@ def validar_chaves_grade(
 
 
 def validar_grades(
-def validar_grades(
     grades: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
     """
