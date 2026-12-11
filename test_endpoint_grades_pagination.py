@@ -86,7 +86,7 @@ def extract_items(payload: Any) -> list[dict[str, Any]]:
     return items
 
 
-def test_pagination(
+def verificar_paginacao(
     filters: dict[str, str],
     start_page: int,
     page_size: int,
