@@ -56,15 +56,53 @@ class LyGradeModel:
         return result is not None
 
     @classmethod
+    def _build_id_curriculo(cls, data: dict) -> str:
+        """Gera a chave lógica do currículo: curso_curriculo_turno."""
+        parts = [
+            cls._normalize_value(data.get("curso")),
+            cls._normalize_value(data.get("curriculo")),
+            cls._normalize_value(data.get("turno")),
+        ]
+        if any(value is None for value in parts):
+            raise ValueError(
+                "Não é possível gerar id_curriculo sem curso, curriculo e turno."
+            )
+        return "_".join(str(value) for value in parts)
+
+    @classmethod
+    def _ensure_id_curriculo_column(cls) -> None:
+        """Adiciona id_curriculo em tabelas existentes sem alterar dados."""
+        query = """
+            SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_NAME = ? AND COLUMN_NAME = ?
+        """
+        result = fetch_one(
+            query, (cls.TABLE_NAME, "id_curriculo"), database_name=cls.DB_NAME
+        )
+        if result is None:
+            execute_query(
+                f"ALTER TABLE [{cls.TABLE_NAME}] "
+                "ADD [id_curriculo] NVARCHAR(350) NULL",
+                database_name=cls.DB_NAME,
+            )
+            logger.info("Coluna LY_GRADE.id_curriculo criada.")
+
+    @classmethod
     def create_table(cls):
-        """Cria a tabela LY_GRADE se não existir (SQL Server)."""
+        """Cria LY_GRADE ou atualiza seu schema com id_curriculo."""
         if cls._table_exists():
-            logger.info(f"Tabela {cls.TABLE_NAME} já existe.")
-            return True
+            try:
+                cls._ensure_id_curriculo_column()
+                logger.info(f"Tabela {cls.TABLE_NAME} já existe e foi verificada.")
+                return True
+            except Exception as e:
+                logger.error(f"Erro ao atualizar estrutura de {cls.TABLE_NAME}: {e}")
+                return False
 
         sql = f"""
         CREATE TABLE [{cls.TABLE_NAME}] (
             [id] INT IDENTITY(1,1) PRIMARY KEY,
+            [id_curriculo] NVARCHAR(350) NULL,
             [atividade] NVARCHAR(50),
             [aulas_sem_ativ] BIGINT,
             [aulas_sem_aulas] BIGINT,
@@ -151,8 +189,9 @@ class LyGradeModel:
                 logger.warning(f"Grade sem campos obrigatórios: {data}")
                 return False
 
-            columns = ['curriculo', 'curso', 'disciplina']
-            values = [curriculo, curso, disciplina]
+            id_curriculo = cls._build_id_curriculo(data)
+            columns = ['id_curriculo', 'curriculo', 'curso', 'disciplina']
+            values = [id_curriculo, curriculo, curso, disciplina]
 
             for field in cls.API_FIELDS:
                 if field not in ['curriculo', 'curso', 'disciplina']:
@@ -195,8 +234,9 @@ class LyGradeModel:
                         errors += 1
                         continue
 
-                    columns = ['curriculo', 'curso', 'disciplina']
-                    values = [curriculo, curso, disciplina]
+                    id_curriculo = cls._build_id_curriculo(data)
+                    columns = ['id_curriculo', 'curriculo', 'curso', 'disciplina']
+                    values = [id_curriculo, curriculo, curso, disciplina]
 
                     for field in cls.API_FIELDS:
                         if field not in ['curriculo', 'curso', 'disciplina']:
@@ -220,6 +260,83 @@ class LyGradeModel:
 
         logger.info(f"Batch insert: {success} sucessos, {errors} erros, total {len(data_list)}")
         return success
+
+    @classmethod
+    def replace_all(cls, data_list: list[dict]) -> int:
+        """
+        Substitui integralmente LY_GRADE em uma única transação.
+
+        Todos os campos definidos em API_FIELDS são enviados ao SQL Server,
+        inclusive valores None (gravados como NULL). O ID permanece gerado por
+        IDENTITY; id_curriculo é calculado como curso_curriculo_turno.
+
+        A conexão gerenciada por get_db_connection() confirma a transação
+        somente se todas as operações terminarem sem exceção. Qualquer falha
+        provoca ROLLBACK, preservando os registros anteriores.
+
+        Args:
+            data_list: Registros completos retornados pelo endpoint de grades.
+
+        Returns:
+            Quantidade de registros inseridos.
+
+        Raises:
+            ValueError: Quando a lista está vazia ou algum registro não possui
+                os campos-chave obrigatórios.
+            Exception: Quando ocorre falha SQL; a exceção é propagada após
+                o ROLLBACK automático.
+        """
+        if not data_list:
+            raise ValueError(
+                "FULL REFRESH cancelado: nenhum registro foi fornecido."
+            )
+
+        required_fields = ("curriculo", "curso", "disciplina", "turno")
+        prepared_rows = []
+
+        for index, data in enumerate(data_list, start=1):
+            missing = [
+                field for field in required_fields
+                if cls._normalize_value(data.get(field)) is None
+            ]
+            if missing:
+                raise ValueError(
+                    f"Registro {index} sem campos obrigatórios: {missing}."
+                )
+
+            prepared_rows.append(
+                (
+                    cls._build_id_curriculo(data),
+                    *(
+                        cls._normalize_value(data.get(field))
+                        for field in cls.API_FIELDS
+                    ),
+                )
+            )
+
+        insert_fields = ("id_curriculo", *cls.API_FIELDS)
+        columns = ", ".join(f"[{field}]" for field in insert_fields)
+        placeholders = ", ".join("?" for _ in insert_fields)
+        sql = f"""
+            INSERT INTO [{cls.TABLE_NAME}]
+                ({columns}, [data_importacao], [data_atualizacao])
+            VALUES
+                ({placeholders}, GETDATE(), GETDATE())
+        """
+
+        # DELETE e INSERT compartilham a mesma transação/conexão.
+        with get_db_connection(database_name=cls.DB_NAME) as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"DELETE FROM [{cls.TABLE_NAME}]")
+            for values in prepared_rows:
+                cursor.execute(sql, values)
+
+        inserted = len(prepared_rows)
+        logger.info(
+            "FULL REFRESH transacional concluído | inseridos=%d",
+            inserted,
+        )
+        return inserted
 
     @classmethod
     def get_summary(cls) -> dict:
