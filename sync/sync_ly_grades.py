@@ -199,6 +199,17 @@ def run() -> bool:
 
     tempo_inicio = time.perf_counter()
     cliente = None
+    chaves_brutas: list[dict[str, Any]] = []
+    chaves_validas: list[dict[str, Any]] = []
+    grades_brutas: list[dict[str, Any]] = []
+    erros_consulta: list[dict[str, Any]] = []
+    consultas_realizadas = 0
+    consultas_sem_resultado = 0
+    grades_descartadas = 0
+    persistencia_executada = False
+    persistencia_status = "NÃO EXECUTADA"
+    motivo_persistencia = "Processo ainda não chegou à etapa de persistência."
+    resultado = "NÃO CONCLUÍDO"
 
     try:
         if not LyGradeModel.create_table():
@@ -242,9 +253,6 @@ def run() -> bool:
             len(chaves_validas),
         )
         cliente = get_grade_client()
-        grades_brutas: list[dict[str, Any]] = []
-        consultas_sem_resultado = 0
-
         total = len(chaves_validas)
         for indice, chave in enumerate(chaves_validas, start=1):
             logger.info(
@@ -261,14 +269,49 @@ def run() -> bool:
             inicio_consulta = time.perf_counter()
             try:
                 grade = cliente.get_grade(**chave)
-            except Exception:
+                consultas_realizadas += 1
+            except Exception as exc:
+                consultas_realizadas += 1
+                resposta = getattr(exc, "response", None)
+                status_http = getattr(resposta, "status_code", None)
+                motivo = (
+                    getattr(resposta, "reason", None)
+                    or str(exc)
+                    or type(exc).__name__
+                )
+                erro = {
+                    "indice": indice,
+                    "total": total,
+                    "chave": chave.copy(),
+                    "tipo": type(exc).__name__,
+                    "status_http": status_http,
+                    "motivo": str(motivo),
+                }
+                erros_consulta.append(erro)
+
                 logger.exception(
-                    "Falha na consulta à API | índice=%d/%d | chave=%s",
+                    "Falha na consulta à API | índice=%d/%d | "
+                    "status_http=%s | chave=%s",
                     indice,
                     total,
+                    status_http if status_http is not None else "N/A",
                     chave,
                 )
-                raise
+
+                # Falhas de autenticação impedem que as demais consultas
+                # tenham qualquer chance de sucesso; interrompe sem persistir.
+                if status_http in (401, 403):
+                    motivo_persistencia = (
+                        f"Consultas interrompidas por erro HTTP {status_http}."
+                    )
+                    logger.error(
+                        "Interrompendo consultas por falha de autenticação/autorização."
+                    )
+                    break
+
+                # Erros individuais são acumulados para diagnóstico. A carga
+                # completa será bloqueada ao final se houver qualquer erro.
+                continue
 
             duracao_consulta = time.perf_counter() - inicio_consulta
             if grade is None:
@@ -292,12 +335,25 @@ def run() -> bool:
             )
 
         logger.info(
-            "Consultas concluídas | combinações=%d | grades_recebidas=%d "
-            "| sem_resultado=%d",
+            "Consultas concluídas | previstas=%d | realizadas=%d | "
+            "grades_recebidas=%d | sem_resultado=%d | erros=%d",
             total,
+            consultas_realizadas,
             len(grades_brutas),
             consultas_sem_resultado,
+            len(erros_consulta),
         )
+
+        if erros_consulta:
+            motivo_persistencia = (
+                "FULL REFRESH bloqueado: uma ou mais consultas à API falharam."
+            )
+            logger.error(
+                "%s | erros=%d. A tabela LY_GRADE será preservada.",
+                motivo_persistencia,
+                len(erros_consulta),
+            )
+            return False
 
         grades_validas, grades_descartadas = validar_grades(grades_brutas)
         logger.info(
@@ -332,6 +388,8 @@ def run() -> bool:
             len(grades_validas),
         )
         inicio_persistencia = time.perf_counter()
+        persistencia_status = "EM EXECUÇÃO"
+        motivo_persistencia = "FULL REFRESH em andamento."
         logger.info("Iniciando limpeza de LY_GRADE...")
         if not LyGradeModel.clear_table():
             logger.error("Falha ao limpar LY_GRADE; inserção cancelada.")
@@ -347,6 +405,10 @@ def run() -> bool:
             time.perf_counter() - inicio_persistencia,
         )
         if inseridas != len(grades_validas):
+            persistencia_status = "INCOMPLETA"
+            motivo_persistencia = (
+                f"Foram inseridas {inseridas} de {len(grades_validas)} grades."
+            )
             logger.error(
                 "Inserção incompleta: %d de %d grades.",
                 inseridas,
@@ -354,6 +416,9 @@ def run() -> bool:
             )
             return False
 
+        persistencia_executada = True
+        persistencia_status = "CONCLUÍDA"
+        motivo_persistencia = "FULL REFRESH concluído e quantidade conferida."
         resumo_final = LyGradeModel.get_summary()
         logger.info(
             "Etapa 4/4 | conferência pós-carga | resumo_final=%s",
@@ -362,6 +427,7 @@ def run() -> bool:
         tempo_total = time.perf_counter() - tempo_inicio
         taxa = inseridas / tempo_total if tempo_total > 0 else 0
 
+        resultado = "CONCLUÍDO COM SUCESSO"
         logger.info("SINCRONIA CONCLUÍDA COM SUCESSO | resumo=%s", resumo_final)
         logger.info(
             "Controle final | chaves_view=%d | chaves_validas=%d | "
@@ -386,7 +452,11 @@ def run() -> bool:
         )
         return True
 
-    except Exception:
+    except Exception as exc:
+        resultado = "FALHA CRÍTICA"
+        motivo_persistencia = (
+            f"Processo interrompido por {type(exc).__name__}: {exc}"
+        )
         logger.exception("Falha crítica durante a sincronização de grades.")
         return False
 
@@ -397,6 +467,52 @@ def run() -> bool:
                 logger.info("Sessão da API Lyceum encerrada.")
             except Exception:
                 logger.exception("Falha ao encerrar a sessão da API Lyceum.")
+
+        tempo_total = time.perf_counter() - tempo_inicio
+        logger.info("=" * 70)
+        logger.info("RELATÓRIO FINAL - SINCRONIZAÇÃO LY_GRADE")
+        logger.info("=" * 70)
+        logger.info(
+            "Resultado=%s | chaves_view=%d | chaves_validas=%d | "
+            "consultas_previstas=%d | consultas_realizadas=%d | "
+            "grades_recebidas=%d | sem_resultado=%d | erros=%d",
+            resultado,
+            len(chaves_brutas),
+            len(chaves_validas),
+            len(chaves_validas),
+            consultas_realizadas,
+            len(grades_brutas),
+            consultas_sem_resultado,
+            len(erros_consulta),
+        )
+        logger.info(
+            "Persistência=%s | executada=%s | motivo=%s",
+            persistencia_status,
+            persistencia_executada,
+            motivo_persistencia,
+        )
+
+        if erros_consulta:
+            logger.error("DETALHAMENTO DAS FALHAS DE CONSULTA (%d)", len(erros_consulta))
+            for erro in erros_consulta:
+                logger.error(
+                    "Erro %d/%d | tipo=%s | HTTP=%s | chave=%s | motivo=%s",
+                    erro["indice"],
+                    erro["total"],
+                    erro["tipo"],
+                    erro["status_http"] if erro["status_http"] is not None else "N/A",
+                    erro["chave"],
+                    erro["motivo"],
+                )
+        else:
+            logger.info("Nenhum erro individual de consulta registrado.")
+
+        logger.info(
+            "Tempo total=%.2fs | grades_descartadas=%d",
+            tempo_total,
+            grades_descartadas,
+        )
+        logger.info("=" * 70)
 
 
 def main() -> int:
