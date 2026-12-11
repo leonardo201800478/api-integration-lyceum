@@ -329,10 +329,16 @@ def run() -> bool:
             "Etapa 3/4 | persistência | registros_validados=%d",
             len(grades_validas),
         )
+        total_atual = (
+            resumo_inicial.get("total_grades")
+            if isinstance(resumo_inicial, dict)
+            else None
+        )
         logger.warning(
-            "FULL REFRESH autorizado pelo fluxo | os %d registros atuais serão removidos.",
-            resumo_inicial.get("total", "quantidade não informada")
-            if isinstance(resumo_inicial, dict) else resumo_inicial,
+            "FULL REFRESH iniciado | registros_atuais=%s | "
+            "registros_novos=%d",
+            total_atual if total_atual is not None else "não informado",
+            len(grades_validas),
         )
         inicio_persistencia = time.perf_counter()
         logger.info("Iniciando limpeza de LY_GRADE...")
