@@ -33,6 +33,7 @@ from core.config import config
 from core.database import fetch_all
 from core.logger import logger as _central_logger  # noqa: F401
 from models.ly_grade import LyGradeModel
+
 logger = logging.getLogger("lyceum_sync.sync.grades")
 
 VIEW_NAME = "dbo.VW_QSTIONE_ALUNO_GRADE"
