@@ -203,6 +203,7 @@ def run() -> bool:
     chaves_validas: list[dict[str, Any]] = []
     grades_brutas: list[dict[str, Any]] = []
     erros_consulta: list[dict[str, Any]] = []
+    consultas_404_ignoradas: list[dict[str, Any]] = []
     consultas_realizadas = 0
     consultas_sem_resultado = 0
     grades_descartadas = 0
@@ -291,8 +292,24 @@ def run() -> bool:
                     "status_http": status_http,
                     "motivo": str(motivo),
                 }
-                erros_consulta.append(erro)
 
+                # HTTP 404 representa grade inexistente/indisponível para a
+                # chave consultada (por exemplo, currículo histórico). Não é
+                # falha da sincronização: registra a ocorrência e continua.
+                if status_http == 404:
+                    consultas_404_ignoradas.append(erro)
+                    consultas_sem_resultado += 1
+                    logger.warning(
+                        "Grade não encontrada na API (HTTP 404; ignorada) | "
+                        "índice=%d/%d | chave=%s | motivo=%s",
+                        indice,
+                        total,
+                        chave,
+                        motivo,
+                    )
+                    continue
+
+                erros_consulta.append(erro)
                 logger.exception(
                     "Falha na consulta à API | índice=%d/%d | "
                     "status_http=%s | chave=%s",
@@ -340,11 +357,12 @@ def run() -> bool:
 
         logger.info(
             "Consultas concluídas | previstas=%d | realizadas=%d | "
-            "grades_recebidas=%d | sem_resultado=%d | erros=%d",
+            "grades_recebidas=%d | sem_resultado=%d | http_404_ignoradas=%d | erros=%d",
             total,
             consultas_realizadas,
             len(grades_brutas),
             consultas_sem_resultado,
+            len(consultas_404_ignoradas),
             len(erros_consulta),
         )
 
@@ -483,7 +501,8 @@ def run() -> bool:
         logger.info(
             "Resultado=%s | chaves_view=%d | chaves_validas=%d | "
             "consultas_previstas=%d | consultas_realizadas=%d | "
-            "grades_recebidas=%d | sem_resultado=%d | erros=%d",
+            "grades_recebidas=%d | sem_resultado=%d | "
+            "http_404_ignoradas=%d | erros=%d",
             resultado,
             len(chaves_brutas),
             len(chaves_validas),
@@ -491,6 +510,7 @@ def run() -> bool:
             consultas_realizadas,
             len(grades_brutas),
             consultas_sem_resultado,
+            len(consultas_404_ignoradas),
             len(erros_consulta),
         )
         logger.info(
@@ -499,6 +519,20 @@ def run() -> bool:
             persistencia_executada,
             motivo_persistencia,
         )
+
+        if consultas_404_ignoradas:
+            logger.warning(
+                "DETALHAMENTO DAS RESPOSTAS HTTP 404 IGNORADAS (%d)",
+                len(consultas_404_ignoradas),
+            )
+            for erro in consultas_404_ignoradas:
+                logger.warning(
+                    "HTTP 404 ignorado %d/%d | chave=%s | motivo=%s",
+                    erro["indice"],
+                    erro["total"],
+                    erro["chave"],
+                    erro["motivo"],
+                )
 
         if erros_consulta:
             logger.error("DETALHAMENTO DAS FALHAS DE CONSULTA (%d)", len(erros_consulta))
