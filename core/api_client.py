@@ -902,12 +902,74 @@ class MatriculaAPIClient(BaseAPIClient):
 # ============================================================================
 
 class GradeAPIClient(BaseAPIClient):
+    """Cliente para consulta de grades pela chave composta documentada."""
 
     def get_grades(self) -> list[dict]:
-
+        """Mantém a consulta paginada antiga por compatibilidade."""
         return self.get_paginated(
             "/v2/tabela/grades"
         )
+
+    def get_grade(
+        self,
+        curriculo: str,
+        curso: str,
+        disciplina: str,
+        turno: str,
+    ) -> dict | None:
+        """
+        Consulta uma grade pela chave composta exigida pelo endpoint.
+
+        Args:
+            curriculo: Código do currículo.
+            curso: Código do curso.
+            disciplina: Código da disciplina.
+            turno: Código do turno.
+
+        Returns:
+            Um objeto de grade, ou None quando a API não retorna registro.
+
+        Raises:
+            ValueError: Quando a API retorna formato incompatível ou mais
+                de uma grade para uma chave que deveria identificar um único
+                registro.
+            requests.HTTPError: Para erros HTTP não transitórios.
+        """
+        params = {
+            "pk[curriculo]": curriculo,
+            "pk[curso]": curso,
+            "pk[disciplina]": disciplina,
+            "pk[turno]": turno,
+        }
+
+        payload = self.get(
+            "/v2/tabela/grades",
+            params=params,
+        )
+
+        if payload is None:
+            return None
+
+        if isinstance(payload, dict) and "data" in payload:
+            payload = payload["data"]
+
+        if isinstance(payload, list):
+            if not payload:
+                return None
+            if len(payload) != 1:
+                raise ValueError(
+                    "A consulta de grade retornou mais de um registro "
+                    f"para a chave composta: {params}."
+                )
+            payload = payload[0]
+
+        if not isinstance(payload, dict):
+            raise ValueError(
+                "Formato inesperado na resposta de grades: "
+                f"{type(payload).__name__}."
+            )
+
+        return payload
 
 
 # ============================================================================
