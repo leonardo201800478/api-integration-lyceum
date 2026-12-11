@@ -953,6 +953,9 @@ class GradeAPIClient(BaseAPIClient):
         if isinstance(payload, dict) and "data" in payload:
             payload = payload["data"]
 
+        if payload is None:
+            return None
+
         if isinstance(payload, list):
             if not payload:
                 return None
