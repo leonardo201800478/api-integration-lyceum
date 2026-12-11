@@ -399,16 +399,12 @@ def run() -> bool:
         inicio_persistencia = time.perf_counter()
         persistencia_status = "EM EXECUÇÃO"
         motivo_persistencia = "FULL REFRESH em andamento."
-        logger.info("Iniciando limpeza de LY_GRADE...")
-        if not LyGradeModel.clear_table():
-            persistencia_status = "FALHOU"
-            motivo_persistencia = "Não foi possível limpar LY_GRADE; inserção cancelada."
-            logger.error("Falha ao limpar LY_GRADE; inserção cancelada.")
-            return False
-        logger.info("Limpeza de LY_GRADE concluída.")
-
-        logger.info("Iniciando inserção em lote | registros=%d", len(grades_validas))
-        inseridas = LyGradeModel.batch_insert(grades_validas)
+        logger.info(
+            "Iniciando FULL REFRESH transacional | registros=%d",
+            len(grades_validas),
+        )
+        persistencia_executada = True
+        inseridas = LyGradeModel.replace_all(grades_validas)
         logger.info(
             "Inserção finalizada | solicitadas=%d | inseridas=%d | duração=%.2fs",
             len(grades_validas),
@@ -427,7 +423,6 @@ def run() -> bool:
             )
             return False
 
-        persistencia_executada = True
         persistencia_status = "CONCLUÍDA"
         motivo_persistencia = "FULL REFRESH concluído e quantidade conferida."
         resumo_final = LyGradeModel.get_summary()
